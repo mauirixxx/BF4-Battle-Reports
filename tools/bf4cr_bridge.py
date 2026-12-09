@@ -20,6 +20,19 @@ def transform(o):
             "accuracy":float(o["accuracy"])/100 if o.get("accuracy") is not None else None,
             "bf4crSource":True,"bf4crRaw":o}
     return rid,pid,stamp,name,guid,player
+def resolve_player(c,pid,name,stamp):
+    # Existing bounds only expand; avoid taking a write lock when already covered.
+    c.execute("""SELECT id FROM players WHERE platform=1 AND persona_id=%s
+      AND earliest_report_at<=%s AND latest_report_at>=%s""",(pid,stamp,stamp))
+    row=c.fetchone()
+    if row is not None:
+        return row[0]
+    c.execute("""INSERT INTO players(platform,persona_id,current_name,current_name_observed_at,earliest_report_at,latest_report_at)
+      VALUES (1,%s,%s,%s,%s,%s) ON CONFLICT(platform,persona_id) DO UPDATE SET
+      earliest_report_at=LEAST(players.earliest_report_at,EXCLUDED.earliest_report_at),
+      latest_report_at=GREATEST(players.latest_report_at,EXCLUDED.latest_report_at)
+      RETURNING id""",(pid,name,stamp,stamp,stamp))
+    return c.fetchone()[0]
 def run(conn,o):
     rid,pid,stamp,name,guid,player=transform(o)
     payload={"id":rid,"platform":1,"createdAt":int(o["createdAt"]),"duration":int(o.get("duration") or 0),
@@ -36,12 +49,7 @@ def run(conn,o):
           ON CONFLICT(platform,battlelog_report_id) DO NOTHING""",(rid,stamp,guid))
         c.execute("SELECT id FROM battle_reports WHERE platform=1 AND battlelog_report_id=%s",(rid,))
         report_pk=c.fetchone()[0]
-        c.execute("""INSERT INTO players(platform,persona_id,current_name,current_name_observed_at,earliest_report_at,latest_report_at)
-          VALUES (1,%s,%s,%s,%s,%s) ON CONFLICT(platform,persona_id) DO UPDATE SET
-          earliest_report_at=LEAST(players.earliest_report_at,EXCLUDED.earliest_report_at),
-          latest_report_at=GREATEST(players.latest_report_at,EXCLUDED.latest_report_at)
-          RETURNING id""",(pid,name,stamp,stamp,stamp))
-        player_pk=c.fetchone()[0]
+        player_pk=resolve_player(c,pid,name,stamp)
         c.execute("""INSERT INTO report_players(report_id,player_id,player_name_observed)
           VALUES (%s,%s,%s) ON CONFLICT DO NOTHING""",(report_pk,player_pk,name))
         c.execute("""INSERT INTO battle_report_details(platform,battlelog_report_id,report_json)
