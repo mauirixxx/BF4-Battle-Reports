@@ -51,3 +51,21 @@ The 2018 importer is `tools/bf4cr_import_2018.py`, driven by `tools/bf4cr_run_20
 On 2026-11-18, a transient PostgreSQL lock timeout while inserting into the `players` index rolled back one batch; checkpoint remained at 11,583,421 rows / 10,130 batches. The runner now retries **only** lock-timeout failures up to six attempts with 5/10/20/30/60-second delays; other errors still stop the run. Restart from the existing checkpoint successfully committed 1,035 additional source rows (11,584,456 / 10,131 batches). The running process was restarted on `reports`; monitor `/var/tmp/bf4cr-2018-import.log`.
 
 The repository currently preserves the tested 2018 scripts rather than refactoring the active import. Future work: consolidate the year-specific importer/runner/source-streamer into parameterized tools with independent year checkpoints, tests, and explicit per-year approval; preserve the running 2018 behavior until completion. The source streamer is presently deployed on rnt-02 and must be separately archived in the repository.
+
+## Production calendar-year imports (2026-12-08 HST)
+
+This section supersedes the earlier proof-of-concept and single-year rollout status above. Years 2013–2021 are complete; the operator approved concurrent 2022 and 2023 imports only. Do not automatically start subsequent years. Migration 0013 defines independent year checkpoints keyed by source_name, using the UTC timestamp/report-ID pair. Source streamers on RNT-02 use ports 18723 (2022) and 18724 (2023), restricted to the private destination network. Transport remains unencrypted; do not expose it publicly.
+
+Destination RNT-REPORTS uses tools/bf4cr_run_2022.py and tools/bf4cr_run_2023.py with the corresponding buffered import scripts. Each runner requests 100 distinct reports per batch, stops below 150 GiB free on /srv/database, and retries transient lock conflicts up to six attempts. The source row count includes quarantined rejects, not just successfully imported players.
+
+### Buffered transactions
+
+Read the checkpoint without opening a write transaction; download NDJSON into memory, validate ordering, year bounds, payload identity, row count, cursor, source completion and SHA-256 footer. Reject truncated streams or batches exceeding 128 MiB of incoming wire data (decoded memory can be larger). Only then begin the write transaction, lock and recheck the checkpoint snapshot, import valid records and persist rejected payloads, and advance the cursor atomically. A changed checkpoint aborts rather than overwriting another runner's progress. COMMITTED is printed after transaction commit. The bridge skips player updates when existing report-date bounds already cover the historical timestamp. Native Battlelog JSON remains protected.
+
+Tests: syntax checks and six mocked scenarios per year; actual PostgreSQL temporary-table tests verified valid/rejected rows, truncated input, forced rollback and atomic checkpoint advancement. Temporary tables do not reproduce all production foreign-key relationships or concurrent workloads.
+
+### Operations
+
+On RNT-REPORTS, inspect systemctl status bf4cr-2022-import bf4cr-2023-import and /var/tmp/bf4cr-2022-import.log and /var/tmp/bf4cr-2023-import.log. Stop both units before replacing importer scripts; resume with transient systemd units running as postgres, working directory /opt/bf4br-external-api, invoking its .venv/bin/python with the appropriate tools/bf4cr_run_YEAR.py and appending stdout/stderr to the year log. Existing checkpoint rows are retained. Source streamers are separate services on RNT-02. Transient units may need recreation after reboot. No schema change is required for buffering.
+
+Deployment: 2026-12-09 03:06:43 UTC. Predeployment checkpoints: 2022 623778 rows/133 batches; 2023 451519 rows/89 batches. Previous scripts backed up at /var/tmp/bf4cr-prebuffer.8oZu1T on RNT-REPORTS. Compare committed checkpoint deltas over elapsed time and lock retries; early performance is observational, not a controlled benchmark. Hardware: 16 vCPU, 32 GiB RAM, approximately 1.37 TiB database LV; PostgreSQL shared_buffers 8 GiB, effective_cache_size 24 GiB, checkpoint_timeout 15 min, max_wal_size 16 GiB, min_wal_size 4 GiB, wal_compression lz4. Keep live collectors running unless explicitly approved otherwise.
