@@ -132,3 +132,8 @@ Added four verified DNS nodes: `mak-dns-01` (`192.168.10.87`), `mak-dns-02` (`19
 - Enable feeder on the coordinator only after release publication and validation: install `deploy/systemd/bf4br-feeder.service` as `/etc/systemd/system/bf4br-feeder.service`, then `systemctl daemon-reload && systemctl enable --now bf4br-feeder.service`.
 - Host rename from `reports` to `rnt-reports` is a separate infrastructure operation; keep compatibility alias and check backups, SSH, monitoring, and hostname-based references before changing it. No hostname change is included in this code release.
 - Note: initial feeder seeding scans existing player/discovery tables. Measure database query costs and report queue growth before increasing thresholds or expanding beyond two collectors.
+
+
+## 2026-12-12: fourteen-node collector expansion
+
+The coordinator planner now reserves MAK-09 (historical Xbox), MAK-10 (historical PS4), MAK-11 (daily PS4), and MAK-12 (historical Xbox), preserving the legacy ten-node planner. New collectors use v2.1.4, coordinated mode enabled, detail and burst disabled, one persona and one report worker, 10-second pacing and 61-second HTTP 429 cooldown. Generic report workers are not platform-restricted. Install the version and journal snapshot scripts from deploy/monitor on the coordinator to include all fourteen nodes. Register nodes using existing controls; no schema migration is required. The centralized release updater discovers registered collectors automatically. Use pinned SSH host keys, individual SCRAM /32 HBA entries and protected pgpass credentials. Existing external enrichment workers are unchanged.
