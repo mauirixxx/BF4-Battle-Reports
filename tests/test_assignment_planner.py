@@ -51,6 +51,20 @@ class AssignmentPlannerTests(unittest.TestCase):
         recovered=plan(self.nodes,previous=partial)
         self.assertTrue(all(a in recovered for a in partial))
 
+    def test_console_expansion(self):
+        extra = {"mak-09": ("historical", 64), "mak-10": ("historical", 32),
+                 "mak-11": ("daily", 32), "mak-12": ("historical", 64)}
+        before = plan(self.nodes)
+        nodes = self.nodes + list(extra)
+        expanded = plan(nodes, previous=before)
+        self.assertEqual(len(expanded), 14)
+        self.assertTrue(all(a in expanded for a in before))
+        self.assertEqual({a.node: (a.role, a.platform) for a in expanded if a.node in extra}, extra)
+        for missing in extra:
+            partial = plan([n for n in nodes if n != missing], previous=expanded)
+            self.assertEqual(partial, [a for a in expanded if a.node != missing])
+            self.assertEqual(plan(nodes, previous=partial), expanded)
+
     def test_rotation(self):
         platform = None
         seen = []
@@ -61,7 +75,7 @@ class AssignmentPlannerTests(unittest.TestCase):
 
     def test_invalid_input(self):
         with self.assertRaises(ValueError):
-            plan(self.nodes, capacity=11)
+            plan(self.nodes, capacity=15)
         with self.assertRaises(ValueError):
             next_platform(999)
 
