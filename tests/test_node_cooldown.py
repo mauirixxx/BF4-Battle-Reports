@@ -5,7 +5,15 @@ from pathlib import Path
 from unittest.mock import patch
 from bf4br import node_cooldown
 
-class NodeCooldownTests(unittest.TestCase):
+class IsolatedPolicyTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        policy = patch.object(node_cooldown, 'POLICY', Path(directory.name)/'policy.json')
+        policy.start()
+        self.addCleanup(policy.stop)
+
+class NodeCooldownTests(IsolatedPolicyTest):
     def test_429_blocks_following_request(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'gate.json'
@@ -23,7 +31,7 @@ class NodeCooldownTests(unittest.TestCase):
                 node_cooldown.guarded_request(lambda:(429,'300'),lambda r:r[0],lambda r:r[1])
                 self.assertEqual(json.loads(node_cooldown.STATE.read_text())['cooldown_seconds'],300)
 
-class NodeCooldownConcurrencyTests(unittest.TestCase):
+class NodeCooldownConcurrencyTests(IsolatedPolicyTest):
     def test_wait_and_lease_callback(self):
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)/'gate.json'
@@ -43,7 +51,7 @@ class NodeCooldownConcurrencyTests(unittest.TestCase):
                 with patch.object(node_cooldown.time,'time',return_value=state['until_epoch']+1):
                     self.assertEqual(node_cooldown.guarded_request(lambda:(200,),lambda r:r[0],on_wait=lambda:calls.append('renew')),(200,))
 
-class NodePacingTests(unittest.TestCase):
+class NodePacingTests(IsolatedPolicyTest):
     def test_cross_worker_spacing(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(node_cooldown,'STATE',Path(directory)/'gate.json'):
@@ -85,3 +93,17 @@ class LivePolicyTests(unittest.TestCase):
                     policy.write_text(json.dumps({'request_interval_seconds':20,'http_429_cooldown_seconds':240}))
                     node_cooldown.guarded_request(lambda:(200,),lambda r:r[0],sleeper=lambda seconds:now.__setitem__(0,now[0]+seconds))
                 self.assertEqual(now[0],1020.0)
+
+class ConfiguredCooldownTests(IsolatedPolicyTest):
+    def test_61_second_shared_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)/'gate.json'
+            node_cooldown.POLICY.write_text(json.dumps({'request_interval_seconds':10,'http_429_cooldown_seconds':61}))
+            clock = [1000.0]
+            starts = []
+            def sleep(seconds):
+                clock[0] += seconds
+            with patch.object(node_cooldown,'STATE',state), patch.object(node_cooldown.time,'time',side_effect=lambda:clock[0]):
+                node_cooldown.guarded_request(lambda:(429,),lambda r:r[0])
+                node_cooldown.guarded_request(lambda:(starts.append(clock[0]) or 200,),lambda r:r[0],sleeper=sleep)
+            self.assertEqual(starts,[1061.0])
