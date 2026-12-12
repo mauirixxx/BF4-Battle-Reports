@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bounded, read-only BF4BR worker journal error snapshot for LAN monitor."""
 import datetime,json,os,re,subprocess,tempfile
-hosts=['hnl-01','hnl-02','hnl-03','kah-01','mak-01','mak-02','mak-03','mak-04','mak-05','rnt-01']
+hosts=['hnl-01','hnl-02','hnl-03','kah-01','mak-01','mak-02','mak-03','mak-04','mak-05','mak-09','mak-10','mak-11','mak-12','rnt-01']
 items=[]
 for host in hosts:
     try:
