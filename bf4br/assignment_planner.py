@@ -11,7 +11,7 @@ class Assignment:
     platform: int | None
 
 
-def plan(nodes, *, capacity=10, previous=()):
+def _legacy_plan(nodes, *, capacity=10, previous=()):
     """Keep healthy existing roles; fill missing daily coverage before history.
 
     Previous assignments are advisory. Only healthy nodes can be assigned.
@@ -77,3 +77,38 @@ def next_platform(previous):
     if previous not in PLATFORMS:
         raise ValueError('unsupported platform')
     return PLATFORMS[(PLATFORMS.index(previous)+1)%len(PLATFORMS)]
+
+
+# Dedicated generic console collection expansion.
+RESERVED_ASSIGNMENTS = {
+    "mak-09": ("historical", 64),
+    "mak-10": ("historical", 32),
+    "mak-11": ("daily", 32),
+    "mak-12": ("historical", 64),
+}
+
+
+def plan(nodes, *, capacity=14, previous=()):
+    if not 0 <= capacity <= 14:
+        raise ValueError("capacity must be between 0 and 14")
+
+    names = set(nodes)
+
+    legacy = _legacy_plan(
+        names - RESERVED_ASSIGNMENTS.keys(),
+        capacity=min(capacity, 10),
+        previous=previous,
+    )
+
+    remaining = capacity - len(legacy)
+
+    reserved = [
+        Assignment(node, role, platform)
+        for node, (role, platform) in sorted(RESERVED_ASSIGNMENTS.items())
+        if node in names
+    ]
+
+    return sorted(
+        legacy + reserved[:remaining],
+        key=lambda a: a.node,
+    )
